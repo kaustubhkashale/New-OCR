@@ -1,0 +1,6 @@
+{
+  "name": "Marathi & English PDF to Docx Converter",
+  "description": "An extremely precise tool for converting PDF documents into editable Word files while preserving formatting and layout, with full support for Marathi and English content.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
