@@ -36,7 +36,7 @@ const ai = new GoogleGenAI({
 });
 
 // Helper for alignment
-const getAlignment = (align: string): AlignmentType => {
+const getAlignment = (align: string | undefined): any => {
   switch (align?.toLowerCase()) {
     case 'center': return AlignmentType.CENTER;
     case 'right': return AlignmentType.RIGHT;
@@ -60,27 +60,31 @@ app.post('/api/convert', upload.single('pdf'), async (req, res) => {
 
     const pdfBase64 = req.file.buffer.toString('base64');
 
-    // Prompt Gemini to extract structured data
-    const prompt = `Analyze this PDF document and extract its content into a structured JSON format. 
-    The document may contain Marathi and English text. Preserve the script and characters perfectly.
+    // Prompt Gemini to extract structured data with high fidelity
+    const prompt = `Analyze this PDF document and extract its content into a highly precise structured JSON format. 
+    The document contains Marathi and English text, and special symbols such as circled numbers (①, ②, ❸, ④), bullets, and other unique characters.
+    
+    CRITICAL INSTRUCTIONS:
+    1. EXTRACT ALL TEXT PERFECTLY: Do not omit any symbols, characters, or punctuations. Special symbols like ①, ②, ❸, ④ MUST be preserved as Unicode characters in the strings.
+    2. MARATHI FIDELITY: Ensure Marathi text (Devanagari script) is extracted with 100% accuracy, preserving all matras and conjuncts.
+    3. EXACT ALIGNMENT: Identify the alignment of every paragraph (left, center, right, or justify).
+    4. TABLE TRACING: If there are tables, trace them exactly. Capture all rows and columns. If a table contains Marathi or symbols, preserve them inside the cells.
+    5. FORMATTING: Capture font size and weight (bold/italic) as accurately as possible.
     
     The JSON should be an object with a "sections" array. Each section has "elements".
     Elements can be of type "paragraph" or "table".
     
     For Paragraphs:
-    - text: string (the content)
+    - text: string (including all special symbols)
     - bold: boolean
     - italic: boolean
     - alignment: "left" | "center" | "right" | "justify"
-    - size: number (font size in points, e.g., 12. Use 0 for default)
+    - size: number (font size in points, e.g., 12. Try to be precise.)
     
     For Tables:
-    - rows: array of array of strings (cell content)
+    - rows: array of array of objects. Each cell object should be: { "text": string, "bold": boolean, "alignment": string }
     
-    Extremely important:
-    1. Maintain the exact order of elements.
-    2. High precision with Marathi text is mandatory.
-    3. Capture the overall layout as closely as possible.`;
+    Maintain the absolute exact order of appearance.`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-3-flash-preview',
@@ -122,7 +126,14 @@ app.post('/api/convert', upload.single('pdf'), async (req, res) => {
                           type: Type.ARRAY,
                           items: {
                             type: Type.ARRAY,
-                            items: { type: Type.STRING }
+                            items: {
+                              type: Type.OBJECT,
+                              properties: {
+                                text: { type: Type.STRING },
+                                bold: { type: Type.BOOLEAN },
+                                alignment: { type: Type.STRING }
+                              }
+                            }
                           }
                         }
                       }
@@ -152,20 +163,30 @@ app.post('/api/convert', upload.single('pdf'), async (req, res) => {
                   text: el.text || '',
                   bold: !!el.bold,
                   italics: !!el.italic,
-                  size: el.size ? el.size * 2 : 24, // docx uses half-points
+                  size: el.size ? el.size * 2 : 24, // docx uses half-points (12pt = 24)
                 }),
               ],
               spacing: {
-                after: 200,
+                after: 120,
               }
             })
           );
         } else if (el.type === 'table' && el.rows) {
-          const rows = el.rows.map((row: string[]) => 
+          const rows = el.rows.map((row: any[]) => 
             new TableRow({
-              children: row.map(cellText => 
+              children: row.map(cell => 
                 new TableCell({
-                  children: [new Paragraph({ text: cellText })],
+                  children: [
+                    new Paragraph({ 
+                      children: [
+                        new TextRun({
+                          text: cell.text || '',
+                          bold: !!cell.bold
+                        })
+                      ],
+                      alignment: getAlignment(cell.alignment)
+                    })
+                  ],
                   width: { size: 100 / row.length, type: WidthType.PERCENTAGE },
                 })
               ),
